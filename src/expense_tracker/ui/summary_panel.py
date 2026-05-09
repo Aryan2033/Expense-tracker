@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import date
+
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QFontMetrics
 from PyQt6.QtWidgets import (
@@ -8,6 +10,8 @@ from PyQt6.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
     QLabel,
+    QProgressBar,
+    QPushButton,
     QSizePolicy,
     QVBoxLayout,
     QWidget,
@@ -110,27 +114,35 @@ class SummaryPanel(QFrame):
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         self._breakdown_items: list[tuple[str, str]] = []
         self._breakdown_limit = 6
+        self._selected_month_key = ""
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 20, 20, 20)
         layout.setSpacing(12)
 
+        header_row = QHBoxLayout()
+        header_row.setSpacing(10)
         title = QLabel("Summary")
         title.setProperty("role", "section")
-        subtitle = QLabel("Quick totals for today, this month, and recent activity.")
+        subtitle = QLabel("Month-based overview with budgets.")
         subtitle.setProperty("role", "muted")
         subtitle.setWordWrap(True)
+        title_stack = QVBoxLayout()
+        title_stack.setSpacing(4)
+        title_stack.addWidget(title)
+        title_stack.addWidget(subtitle)
+        header_row.addLayout(title_stack, 1)
 
-        header_layout = QVBoxLayout()
-        header_layout.setSpacing(4)
-        header_layout.addWidget(title)
-        header_layout.addWidget(subtitle)
-        layout.addLayout(header_layout)
+        self.month_picker = QComboBox()
+        self.month_picker.setMinimumHeight(36)
+        self._populate_month_picker()
+        header_row.addWidget(self.month_picker, 0, Qt.AlignmentFlag.AlignTop)
+        layout.addLayout(header_row)
 
         cards_layout = QHBoxLayout()
         cards_layout.setSpacing(12)
         self.today_card = MetricCard("Today")
-        self.month_card = MetricCard("This Month")
+        self.month_card = MetricCard("Selected Month")
         self.recent_card = MetricCard("Last 7 Days")
         cards_layout.addWidget(self.today_card, 1)
         cards_layout.addWidget(self.month_card, 1)
@@ -143,7 +155,31 @@ class SummaryPanel(QFrame):
         layout.addWidget(self.month_compare_label)
         layout.addSpacing(4)
 
-        breakdown_title = QLabel("Top Categories This Month")
+        budgets_title = QLabel("Budgets (Selected Month)")
+        budgets_title.setProperty("role", "section")
+        self.edit_budgets_button = QPushButton("Edit Budgets…")
+        self.edit_budgets_button.setMinimumHeight(32)
+        self.edit_budgets_button.setProperty("primary", "true")
+
+        budgets_header = QHBoxLayout()
+        budgets_header.addWidget(budgets_title)
+        budgets_header.addStretch(1)
+        budgets_header.addWidget(self.edit_budgets_button)
+        layout.addLayout(budgets_header)
+
+        self.budgets_empty_label = QLabel("No spending for this month yet.")
+        self.budgets_empty_label.setProperty("role", "muted")
+        self.budgets_empty_label.hide()
+        layout.addWidget(self.budgets_empty_label)
+
+        self.budgets_container = QWidget()
+        self.budgets_layout = QVBoxLayout(self.budgets_container)
+        self.budgets_layout.setContentsMargins(0, 0, 0, 0)
+        self.budgets_layout.setSpacing(8)
+        self._budget_rows: list[QFrame] = []
+        layout.addWidget(self.budgets_container)
+
+        breakdown_title = QLabel("Top Categories (Selected Month)")
         breakdown_title.setProperty("role", "section")
         self.breakdown_limit_combo = QComboBox()
         self.breakdown_limit_combo.addItem("Top 6", 6)
@@ -203,6 +239,8 @@ class SummaryPanel(QFrame):
         layout.addLayout(self.monthly_layout)
 
     def set_summary(self, summary: DashboardSummary) -> None:
+        self._selected_month_key = summary.selected_month_key or self._selected_month_key
+        self._sync_month_picker_to_key(self._selected_month_key)
         self.today_card.set_value(summary.today_total_cents)
         self.month_card.set_value(summary.month_total_cents)
         self.recent_card.set_value(summary.last_7_days_total_cents)
@@ -213,6 +251,7 @@ class SummaryPanel(QFrame):
             )
         )
 
+        self._set_budget_rows(summary)
         self._breakdown_items = [
             (item.label, format_cents(item.total_cents))
             for item in summary.category_breakdown
@@ -296,6 +335,104 @@ class SummaryPanel(QFrame):
             row = CompactInsightRow(item.month_label, format_cents(item.total_cents))
             self._monthly_rows.append(row)
             self.monthly_layout.addWidget(row)
+
+    def selected_month_key(self) -> str:
+        return self._selected_month_key
+
+    def _populate_month_picker(self) -> None:
+        today = date.today()
+        base = date(today.year, today.month, 1)
+        self.month_picker.clear()
+        for offset in range(24):
+            year = base.year
+            month = base.month - offset
+            while month <= 0:
+                month += 12
+                year -= 1
+            month_key = f"{year:04d}-{month:02d}"
+            self.month_picker.addItem(month_key, month_key)
+        if self.month_picker.count():
+            self.month_picker.setCurrentIndex(0)
+            self._selected_month_key = str(self.month_picker.currentData() or "")
+
+    def _sync_month_picker_to_key(self, month_key: str) -> None:
+        if not month_key:
+            return
+        index = self.month_picker.findData(month_key)
+        if index >= 0 and index != self.month_picker.currentIndex():
+            self.month_picker.blockSignals(True)
+            self.month_picker.setCurrentIndex(index)
+            self.month_picker.blockSignals(False)
+
+    def _set_budget_rows(self, summary: DashboardSummary) -> None:
+        for row in self._budget_rows:
+            self.budgets_layout.removeWidget(row)
+            row.deleteLater()
+        self._budget_rows.clear()
+
+        if not summary.budget_items:
+            self.budgets_empty_label.show()
+            return
+        self.budgets_empty_label.hide()
+
+        for item in summary.budget_items:
+            row = self._build_budget_row(
+                name=item.category_name,
+                spent_cents=item.spent_cents,
+                budget_cents=item.budget_cents,
+                delta_cents=item.delta_cents,
+            )
+            self._budget_rows.append(row)
+            self.budgets_layout.addWidget(row)
+
+    @staticmethod
+    def _build_budget_row(
+        *,
+        name: str,
+        spent_cents: int,
+        budget_cents: int | None,
+        delta_cents: int | None,
+    ) -> QFrame:
+        frame = QFrame()
+        frame.setProperty("breakdownRow", "true")
+        layout = QVBoxLayout(frame)
+        layout.setContentsMargins(12, 10, 12, 10)
+        layout.setSpacing(6)
+
+        top = QHBoxLayout()
+        top.setSpacing(10)
+        name_label = QLabel(name)
+        name_label.setProperty("role", "breakdownName")
+        spent_label = QLabel(format_cents(spent_cents))
+        spent_label.setProperty("role", "breakdownAmount")
+        top.addWidget(name_label, 1)
+        top.addWidget(spent_label, 0, Qt.AlignmentFlag.AlignRight)
+        layout.addLayout(top)
+
+        progress = QProgressBar()
+        progress.setTextVisible(False)
+        progress.setMinimumHeight(10)
+        progress.setMaximum(200)
+
+        status = QLabel()
+        status.setProperty("role", "muted")
+        status.setWordWrap(True)
+
+        if budget_cents is None or budget_cents <= 0:
+            progress.setValue(0)
+            status.setText("No budget set.")
+        else:
+            ratio = min(2.0, spent_cents / budget_cents) if budget_cents > 0 else 0.0
+            progress.setValue(int(ratio * 100))
+            if delta_cents is not None and delta_cents < 0:
+                status.setText(f"Over by {format_cents(abs(delta_cents))} (budget {format_cents(budget_cents)}).")
+            else:
+                remaining = format_cents(delta_cents or 0)
+                status.setText(f"On track. Remaining {remaining} (budget {format_cents(budget_cents)}).")
+
+        layout.addWidget(progress)
+        layout.addWidget(status)
+        return frame
 
     @staticmethod
     def _render_month_comparison(current_month_cents: int, previous_month_cents: int) -> str:

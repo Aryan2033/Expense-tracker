@@ -66,6 +66,17 @@ CREATE TABLE IF NOT EXISTS settings (
     updated_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS budgets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    category_id INTEGER NOT NULL,
+    month_key TEXT NOT NULL,
+    budget_cents INTEGER NOT NULL CHECK(budget_cents >= 0),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(category_id, month_key),
+    FOREIGN KEY (category_id) REFERENCES categories(id) ON DELETE RESTRICT
+);
+
 CREATE INDEX IF NOT EXISTS idx_transactions_expense_date
     ON transactions(expense_date DESC, id DESC);
 
@@ -74,9 +85,15 @@ CREATE INDEX IF NOT EXISTS idx_transactions_created_at
 
 CREATE INDEX IF NOT EXISTS idx_transactions_category_date
     ON transactions(category_id, expense_date DESC, id DESC);
+
+CREATE INDEX IF NOT EXISTS idx_budgets_month
+    ON budgets(month_key);
+
+CREATE INDEX IF NOT EXISTS idx_budgets_category_month
+    ON budgets(category_id, month_key);
 """
 
-SCHEMA_VERSION = "2"
+SCHEMA_VERSION = "3"
 
 
 DEFAULT_CATEGORIES = [

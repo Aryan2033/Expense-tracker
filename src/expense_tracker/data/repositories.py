@@ -4,6 +4,7 @@ import json
 import sqlite3
 
 from expense_tracker.models import (
+    BudgetItem,
     Category,
     ExpenseInput,
     PaymentMethod,
@@ -485,6 +486,43 @@ class TransactionRepository:
             ).fetchall()
         return [str(row["vendor"]) for row in rows]
 
+
+class BudgetRepository:
+    def __init__(self, database: Database) -> None:
+        self.database = database
+
+    def get_for_month(self, month_key: str) -> dict[int, int]:
+        with self.database.connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT category_id, budget_cents
+                FROM budgets
+                WHERE month_key = ?
+                """,
+                (month_key,),
+            ).fetchall()
+        return {int(row["category_id"]): int(row["budget_cents"]) for row in rows}
+
+    def upsert(self, *, category_id: int, month_key: str, budget_cents: int) -> None:
+        timestamp = utcnow_local().isoformat()
+        with self.database.connect() as connection:
+            connection.execute(
+                """
+                INSERT INTO budgets (category_id, month_key, budget_cents, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(category_id, month_key) DO UPDATE SET
+                    budget_cents = excluded.budget_cents,
+                    updated_at = excluded.updated_at
+                """,
+                (category_id, month_key, budget_cents, timestamp, timestamp),
+            )
+
+    def delete(self, *, category_id: int, month_key: str) -> None:
+        with self.database.connect() as connection:
+            connection.execute(
+                "DELETE FROM budgets WHERE category_id = ? AND month_key = ?",
+                (category_id, month_key),
+            )
 
 class SettingsRepository:
     def __init__(self, database: Database) -> None:

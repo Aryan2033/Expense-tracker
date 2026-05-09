@@ -383,6 +383,15 @@ def build_stylesheet() -> str:
     QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
         height: 0px;
     }
+    QProgressBar {
+        background: #eef2f6;
+        border: 1px solid #d6dde6;
+        border-radius: 6px;
+    }
+    QProgressBar::chunk {
+        background: #3f79b8;
+        border-radius: 6px;
+    }
     QStatusBar {
         background: #ffffff;
         border-top: 1px solid #d8dee6;

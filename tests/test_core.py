@@ -14,8 +14,10 @@ if str(SRC_PATH) not in sys.path:
     sys.path.insert(0, str(SRC_PATH))
 
 from expense_tracker.data import CatalogRepository, Database, SettingsRepository, TransactionRepository
+from expense_tracker.data import BudgetRepository
 from expense_tracker.models import ExpenseInput
 from expense_tracker.services import (
+    BudgetService,
     CatalogService,
     ExpenseService,
     ExportService,
@@ -35,10 +37,12 @@ class ExpenseTrackerCoreTests(unittest.TestCase):
         self.database.initialize()
 
         self.catalog_repository = CatalogRepository(self.database)
+        self.budget_repository = BudgetRepository(self.database)
         self.transaction_repository = TransactionRepository(self.database)
         self.settings_repository = SettingsRepository(self.database)
 
         self.catalog_service = CatalogService(self.catalog_repository)
+        self.budget_service = BudgetService(self.budget_repository, self.catalog_repository)
         self.expense_service = ExpenseService(
             self.transaction_repository,
             self.catalog_repository,
@@ -101,18 +105,92 @@ class ExpenseTrackerCoreTests(unittest.TestCase):
         self.assertEqual(updated.payment_method_name, "Credit Card")
         self.assertEqual(updated.vendor, "Edeka")
 
-        summary = self.summary_service.get_dashboard(expense_date)
+        summary = self.summary_service.get_dashboard(expense_date, month_key="2026-04")
         self.assertEqual(summary.today_total_cents, 3199)
         self.assertEqual(summary.month_total_cents, 3199)
         self.assertEqual(summary.last_7_days_total_cents, 3199)
         self.assertEqual(summary.category_breakdown[0].label, "Food")
         self.assertEqual(summary.payment_breakdown[0].label, "Credit Card")
         self.assertEqual(summary.monthly_totals[0].month_label, "Apr 2026")
+        self.assertEqual(summary.selected_month_key, "2026-04")
 
         self.expense_service.delete(transaction.id)
         self.assertEqual(self.expense_service.list_recent(limit=None), [])
-        empty_summary = self.summary_service.get_dashboard(expense_date)
+        empty_summary = self.summary_service.get_dashboard(expense_date, month_key="2026-04")
         self.assertEqual(empty_summary.today_total_cents, 0)
+
+    def test_budget_upsert_and_delete(self) -> None:
+        category_id = self._category_id("Food")
+        self.budget_service.save_budget(category_id=category_id, month_key="2026-05", budget_cents=5000)
+        budgets = self.budget_service.list_month("2026-05")
+        self.assertEqual(budgets[category_id], 5000)
+
+        # Upsert overwrite
+        self.budget_service.save_budget(category_id=category_id, month_key="2026-05", budget_cents=6500)
+        budgets = self.budget_service.list_month("2026-05")
+        self.assertEqual(budgets[category_id], 6500)
+
+        # Delete by zero
+        self.budget_service.save_budget(category_id=category_id, month_key="2026-05", budget_cents=0)
+        budgets = self.budget_service.list_month("2026-05")
+        self.assertNotIn(category_id, budgets)
+
+    def test_summary_month_key_switches_totals(self) -> None:
+        food = self._category_id("Food")
+        cash = self._payment_method_id("Cash")
+
+        self.expense_service.create(
+            ExpenseInput(
+                expense_date=date(2026, 4, 10),
+                amount_cents=1000,
+                category_id=food,
+                payment_method_id=cash,
+                notes="Apr expense",
+            )
+        )
+        self.expense_service.create(
+            ExpenseInput(
+                expense_date=date(2026, 5, 10),
+                amount_cents=2000,
+                category_id=food,
+                payment_method_id=cash,
+                notes="May expense",
+            )
+        )
+
+        april = self.summary_service.get_dashboard(date(2026, 5, 11), month_key="2026-04")
+        may = self.summary_service.get_dashboard(date(2026, 5, 11), month_key="2026-05")
+        self.assertEqual(april.month_total_cents, 1000)
+        self.assertEqual(may.month_total_cents, 2000)
+
+    def test_budget_status_over_and_on_track(self) -> None:
+        food = self._category_id("Food")
+        cash = self._payment_method_id("Cash")
+
+        # Spent 30.00 in May
+        self.expense_service.create(
+            ExpenseInput(
+                expense_date=date(2026, 5, 2),
+                amount_cents=3000,
+                category_id=food,
+                payment_method_id=cash,
+                notes="May spending",
+            )
+        )
+
+        # Budget 20.00 => over by 10.00
+        self.budget_service.save_budget(category_id=food, month_key="2026-05", budget_cents=2000)
+        summary = self.summary_service.get_dashboard(date(2026, 5, 3), month_key="2026-05")
+        item = next(row for row in summary.budget_items if row.category_id == food)
+        self.assertEqual(item.spent_cents, 3000)
+        self.assertEqual(item.budget_cents, 2000)
+        self.assertEqual(item.delta_cents, -1000)
+
+        # Budget 50.00 => on track remaining 20.00
+        self.budget_service.save_budget(category_id=food, month_key="2026-05", budget_cents=5000)
+        summary = self.summary_service.get_dashboard(date(2026, 5, 3), month_key="2026-05")
+        item = next(row for row in summary.budget_items if row.category_id == food)
+        self.assertEqual(item.delta_cents, 2000)
 
     def test_snapshot_stays_stable_after_catalog_changes(self) -> None:
         expense_date = date(2026, 4, 16)

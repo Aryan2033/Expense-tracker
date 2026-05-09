@@ -84,6 +84,7 @@ class SettingsService:
             "history_category_id": raw_state.get("history_category_id"),
             "history_payment_method_id": raw_state.get("history_payment_method_id"),
             "history_has_notes": bool(raw_state.get("history_has_notes", False)),
+            "summary_month_key": str(raw_state.get("summary_month_key", "") or ""),
             "window_width": int(raw_state.get("window_width", 1280) or 1280),
             "window_height": int(raw_state.get("window_height", 820) or 820),
             "window_maximized": bool(raw_state.get("window_maximized", False)),

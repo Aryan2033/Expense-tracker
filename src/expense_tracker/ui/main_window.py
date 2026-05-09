@@ -25,6 +25,7 @@ from PyQt6.QtWidgets import (
 
 from expense_tracker.models import TransactionRecord
 from expense_tracker.services import (
+    BudgetService,
     CatalogService,
     ExpenseService,
     ExportService,
@@ -33,6 +34,7 @@ from expense_tracker.services import (
     SummaryService,
 )
 from expense_tracker.ui.catalog_dialog import CatalogDialog
+from expense_tracker.ui.budgets_dialog import BudgetsDialog
 from expense_tracker.ui.expense_form import ExpenseForm
 from expense_tracker.ui.history_table import HistoryTable
 from expense_tracker.ui.summary_panel import SummaryPanel
@@ -84,6 +86,7 @@ class MainWindow(QMainWindow):
         self,
         *,
         catalog_service: CatalogService,
+        budget_service: BudgetService,
         expense_service: ExpenseService,
         summary_service: SummaryService,
         export_service: ExportService,
@@ -93,6 +96,7 @@ class MainWindow(QMainWindow):
     ) -> None:
         super().__init__()
         self.catalog_service = catalog_service
+        self.budget_service = budget_service
         self.expense_service = expense_service
         self.summary_service = summary_service
         self.export_service = export_service
@@ -109,6 +113,7 @@ class MainWindow(QMainWindow):
         self._all_transactions: list[TransactionRecord] = []
         self._history_scope = "all"
         self._last_deleted_transaction: TransactionRecord | None = None
+        self._summary_month_key = str(self.ui_state.get("summary_month_key", "") or "")
 
         self.setWindowTitle("Expense Tracker")
         self.resize(
@@ -300,6 +305,9 @@ class MainWindow(QMainWindow):
         summary_layout.addLayout(header)
 
         self.summary_panel = SummaryPanel()
+        if self._summary_month_key:
+            # Sync selection without firing signals.
+            self.summary_panel._sync_month_picker_to_key(self._summary_month_key)
         summary_scroll = QScrollArea()
         summary_scroll.setWidgetResizable(True)
         summary_scroll.setFrameShape(QFrame.Shape.NoFrame)
@@ -423,6 +431,8 @@ class MainWindow(QMainWindow):
             self._handle_history_sort_changed
         )
         self.page_tabs.currentChanged.connect(self._save_ui_state_snapshot)
+        self.summary_panel.month_picker.currentIndexChanged.connect(self._handle_summary_month_changed)
+        self.summary_panel.edit_budgets_button.clicked.connect(self._open_budgets_dialog)
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
@@ -736,7 +746,11 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage("Transaction duplicated into new entry.", 3500)
 
     def _refresh_summary(self) -> None:
-        self.summary_panel.set_summary(self.summary_service.get_dashboard(today_local()))
+        month_key = self._summary_month_key or str(self.summary_panel.month_picker.currentData() or "")
+        self._summary_month_key = month_key
+        self.summary_panel.set_summary(
+            self.summary_service.get_dashboard(today_local(), month_key=month_key)
+        )
 
     def _undo_last_delete(self) -> None:
         if self._last_deleted_transaction is None:
@@ -1037,12 +1051,34 @@ class MainWindow(QMainWindow):
             history_category_id=self.history_category_filter.currentData(),
             history_payment_method_id=self.history_payment_filter.currentData(),
             history_has_notes=self.history_has_notes_button.isChecked(),
+            summary_month_key=self._summary_month_key,
             window_width=self.width(),
             window_height=self.height(),
             window_maximized=self.isMaximized(),
             sort_column=sort_column,
             sort_order=sort_order,
         )
+
+    def _handle_summary_month_changed(self) -> None:
+        self._summary_month_key = str(self.summary_panel.month_picker.currentData() or "")
+        self._refresh_summary()
+        self._save_ui_state_snapshot()
+
+    def _open_budgets_dialog(self) -> None:
+        month_key = self._summary_month_key or str(self.summary_panel.month_picker.currentData() or "")
+        dialog = BudgetsDialog(
+            catalog_service=self.catalog_service,
+            budget_service=self.budget_service,
+            month_key=month_key,
+            parent=self,
+        )
+        dialog.budgets_changed.connect(self._handle_budgets_changed)
+        dialog.exec()
+
+    def _handle_budgets_changed(self, month_key: str) -> None:
+        self._summary_month_key = month_key
+        self._refresh_summary()
+        self._save_ui_state_snapshot()
 
     def _handle_history_sort_changed(self, *_args) -> None:
         self._save_ui_state_snapshot()

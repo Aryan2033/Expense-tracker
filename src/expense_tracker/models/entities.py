@@ -64,6 +64,16 @@ class CategoryBreakdownItem:
 
 
 @dataclass(slots=True, frozen=True)
+class BudgetItem:
+    category_id: int
+    category_name: str
+    month_key: str
+    budget_cents: int | None
+    spent_cents: int
+    delta_cents: int | None
+
+
+@dataclass(slots=True, frozen=True)
 class MonthlyTotalItem:
     month_key: str
     month_label: str
@@ -76,9 +86,11 @@ class DashboardSummary:
     month_total_cents: int
     last_7_days_total_cents: int
     previous_month_total_cents: int = 0
+    selected_month_key: str = ""
     category_breakdown: list[CategoryBreakdownItem] = field(default_factory=list)
     payment_breakdown: list[CategoryBreakdownItem] = field(default_factory=list)
     monthly_totals: list[MonthlyTotalItem] = field(default_factory=list)
+    budget_items: list[BudgetItem] = field(default_factory=list)
 
 
 @dataclass(slots=True, frozen=True)

@@ -1,5 +1,6 @@
 from .entities import (
     AppDefaults,
+    BudgetItem,
     Category,
     CategoryBreakdownItem,
     DashboardSummary,
@@ -12,6 +13,7 @@ from .entities import (
 
 __all__ = [
     "AppDefaults",
+    "BudgetItem",
     "Category",
     "CategoryBreakdownItem",
     "DashboardSummary",
