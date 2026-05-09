@@ -29,7 +29,9 @@ This project is designed to feel like a lightweight native app instead of a spre
   - duplicate selected transaction
   - undo delete
 - **Summary page**:
-  - today / this month / last 7 days
+  - month picker (last 24 months)
+  - month totals + previous-month comparison
+  - budgets per category (on track / over / no budget)
   - top categories (Top 6/12/24)
   - payment method breakdown
   - recent month totals
@@ -54,13 +56,25 @@ This project is designed to feel like a lightweight native app instead of a spre
   - `Ctrl+Enter` saves from anywhere
   - `Esc` clears / exits edit
 
+## Budgets
+
+Budgets are **monthly per category**.
+
+1. Open **Summary**
+2. Pick a month from the dropdown (last 24 months)
+3. Click **Edit Budgets...**
+4. Enter budget amounts (empty or `0` clears a budget)
+
 ## How Excel Sync Works
 
 - The **database (SQLite)** is the **source of truth**.
 - The linked **Excel file** is kept in sync by rewriting the `Transactions` sheet from the database.
 - If Excel is open/locked and sync fails:
   - the expense is still saved in the app
-  - you’ll see an error and can retry after closing Excel
+  - you'll see an error and can retry after closing Excel
+
+- If the linked workbook structure/headers are changed manually:
+  - the app will ask you to **Rebuild Live Workbook** (strict/safe by design)
 
 ### Excel file location
 
@@ -116,7 +130,7 @@ The installer EXE is produced in:
 ```text
 src/expense_tracker/
   ui/          PyQt6 widgets (MainWindow, forms, tables, theme)
-  services/    app logic (expenses, summary, export, maintenance)
+  services/    app logic (expenses, summary, export, maintenance, budgets)
   data/        SQLite connection, migrations, repositories
   models/      dataclasses used across layers
   utils/       small helpers (money, time, paths)
@@ -125,8 +139,9 @@ tests/         core/service tests
 
 ## Roadmap Ideas
 
+- Vendor memory and better suggestions
 - Budgets by category (simple “on track / over”)
-- Monthly comparisons and lightweight reports (no heavy dashboard)
+- Deeper month/year reports (still lightweight, no heavy dashboards)
 - Backup/restore UI wizard
 - Tags and recurring templates
 - CSV export/import (after defining clear column ownership rules)
