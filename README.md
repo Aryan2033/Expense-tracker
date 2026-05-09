@@ -7,7 +7,7 @@ A fast, minimal, offline-first expense tracker built for daily personal use.
 - **Live Excel (.xlsx) sync** via `openpyxl` (Excel-friendly, no cloud)
 - **Windows-first desktop app** using **Python + PyQt6**
 
-![Expense Tracker UI](ui-clean-check.png)
+![Expense Tracker UI](screenshot-entry.png.png)
 
 ## Why This App
 
@@ -36,7 +36,7 @@ This project is designed to feel like a lightweight native app instead of a spre
   - payment method breakdown
   - recent month totals
 
-![Summary UI](summary-fix-check.png)
+![Summary UI](screenshot-summary-budgets.png.png)
 
 ## Keyboard Shortcuts
 
