@@ -131,3 +131,6 @@ tests/         core/service tests
 - Tags and recurring templates
 - CSV export/import (after defining clear column ownership rules)
 
+## License
+
+MIT License. See `LICENSE`.
