@@ -7,7 +7,7 @@ from pathlib import Path
 from PyQt6.QtWidgets import QApplication
 
 from expense_tracker.data import CatalogRepository, Database, SettingsRepository, TransactionRepository
-from expense_tracker.data import BudgetRepository
+from expense_tracker.data import BudgetRepository, TemplateRepository
 from expense_tracker.services import (
     BudgetService,
     CatalogService,
@@ -16,6 +16,7 @@ from expense_tracker.services import (
     MaintenanceService,
     SettingsService,
     SummaryService,
+    TemplateService,
 )
 from expense_tracker.ui import MainWindow
 from expense_tracker.ui.theme import build_stylesheet
@@ -34,10 +35,12 @@ def main() -> int:
 
     catalog_repository = CatalogRepository(database)
     budget_repository = BudgetRepository(database)
+    template_repository = TemplateRepository(database)
     transaction_repository = TransactionRepository(database)
     settings_repository = SettingsRepository(database)
     catalog_service = CatalogService(catalog_repository)
     budget_service = BudgetService(budget_repository, catalog_repository)
+    template_service = TemplateService(template_repository, catalog_repository)
     expense_service = ExpenseService(transaction_repository, catalog_repository)
     settings_service = SettingsService(settings_repository)
     configured_workbook_path = settings_service.get_live_workbook_path()
@@ -63,6 +66,7 @@ def main() -> int:
     window = MainWindow(
         catalog_service=catalog_service,
         budget_service=budget_service,
+        template_service=template_service,
         expense_service=expense_service,
         summary_service=SummaryService(database),
         export_service=export_service,

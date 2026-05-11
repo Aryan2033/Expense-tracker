@@ -58,6 +58,19 @@ class TransactionRecord:
 
 
 @dataclass(slots=True, frozen=True)
+class ExpenseTemplate:
+    id: int
+    name: str
+    category_id: int
+    payment_method_id: int
+    amount_cents: int
+    vendor: str = ""
+    notes: str = ""
+    subcategory_id: int | None = None
+    is_archived: bool = False
+
+
+@dataclass(slots=True, frozen=True)
 class CategoryBreakdownItem:
     label: str
     total_cents: int
@@ -81,6 +94,17 @@ class MonthlyTotalItem:
 
 
 @dataclass(slots=True, frozen=True)
+class MonthlyInsights:
+    highest_category_name: str = ""
+    highest_category_cents: int = 0
+    top_payment_method_name: str = ""
+    top_payment_method_cents: int = 0
+    biggest_increase_category_name: str = ""
+    biggest_increase_cents: int = 0
+    over_budget_count: int = 0
+
+
+@dataclass(slots=True, frozen=True)
 class DashboardSummary:
     today_total_cents: int
     month_total_cents: int
@@ -91,6 +115,7 @@ class DashboardSummary:
     payment_breakdown: list[CategoryBreakdownItem] = field(default_factory=list)
     monthly_totals: list[MonthlyTotalItem] = field(default_factory=list)
     budget_items: list[BudgetItem] = field(default_factory=list)
+    insights: MonthlyInsights = field(default_factory=MonthlyInsights)
 
 
 @dataclass(slots=True, frozen=True)

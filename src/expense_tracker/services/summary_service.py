@@ -3,7 +3,13 @@ from __future__ import annotations
 from datetime import date, timedelta
 
 from expense_tracker.data import Database
-from expense_tracker.models import BudgetItem, CategoryBreakdownItem, DashboardSummary, MonthlyTotalItem
+from expense_tracker.models import (
+    BudgetItem,
+    CategoryBreakdownItem,
+    DashboardSummary,
+    MonthlyInsights,
+    MonthlyTotalItem,
+)
 
 
 class SummaryService:
@@ -91,6 +97,17 @@ class SummaryService:
                 """,
                 (selected_month_key,),
             ).fetchall()
+            previous_category_rows = connection.execute(
+                """
+                SELECT category_id AS category_id,
+                       category_name_snapshot AS category_name,
+                       SUM(amount_cents) AS total_cents
+                FROM transactions
+                WHERE expense_date BETWEEN ? AND ?
+                GROUP BY category_id, category_name_snapshot
+                """,
+                (previous_month_start.isoformat(), previous_month_end.isoformat()),
+            ).fetchall()
 
         category_breakdown = [
             CategoryBreakdownItem(
@@ -123,6 +140,12 @@ class SummaryService:
             category_rows=category_rows,
             budgets_by_category=budgets_by_category,
         )
+        insights = self._build_insights(
+            category_rows=category_rows,
+            previous_category_rows=previous_category_rows,
+            payment_breakdown=payment_breakdown,
+            budget_items=budget_items,
+        )
 
         return DashboardSummary(
             today_total_cents=today_total,
@@ -134,6 +157,7 @@ class SummaryService:
             payment_breakdown=payment_breakdown,
             monthly_totals=monthly_totals,
             budget_items=budget_items,
+            insights=insights,
         )
 
     @staticmethod
@@ -219,3 +243,53 @@ class SummaryService:
             return (0 if over else 1, -item.spent_cents, item.category_name.casefold())
 
         return sorted(items, key=sort_key)
+
+    @staticmethod
+    def _build_insights(
+        *,
+        category_rows,
+        previous_category_rows,
+        payment_breakdown: list[CategoryBreakdownItem],
+        budget_items: list[BudgetItem],
+    ) -> MonthlyInsights:
+        highest_category_name = ""
+        highest_category_cents = 0
+        if category_rows:
+            first = category_rows[0]
+            highest_category_name = str(first["category_name"])
+            highest_category_cents = int(first["total_cents"])
+
+        top_payment_method_name = ""
+        top_payment_method_cents = 0
+        if payment_breakdown:
+            top_payment_method_name = payment_breakdown[0].label
+            top_payment_method_cents = payment_breakdown[0].total_cents
+
+        previous_by_category = {
+            int(row["category_id"]): int(row["total_cents"])
+            for row in previous_category_rows
+        }
+        biggest_name = ""
+        biggest_increase = 0
+        for row in category_rows:
+            category_id = int(row["category_id"])
+            increase = int(row["total_cents"]) - previous_by_category.get(category_id, 0)
+            if increase > biggest_increase:
+                biggest_increase = increase
+                biggest_name = str(row["category_name"])
+
+        over_budget_count = sum(
+            1
+            for item in budget_items
+            if item.delta_cents is not None and item.delta_cents < 0
+        )
+
+        return MonthlyInsights(
+            highest_category_name=highest_category_name,
+            highest_category_cents=highest_category_cents,
+            top_payment_method_name=top_payment_method_name,
+            top_payment_method_cents=top_payment_method_cents,
+            biggest_increase_category_name=biggest_name,
+            biggest_increase_cents=biggest_increase,
+            over_budget_count=over_budget_count,
+        )

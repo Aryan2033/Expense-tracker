@@ -62,6 +62,17 @@ class ExpenseService:
     ) -> list[str]:
         return self.transactions.recent_vendors(category_id=category_id, limit=limit)
 
+    def last_details_for_vendor(
+        self,
+        *,
+        vendor: str,
+        category_id: int | None = None,
+    ) -> TransactionRecord | None:
+        return self.transactions.last_details_for_vendor(
+            vendor=vendor,
+            category_id=category_id,
+        )
+
     def recreate(self, transaction: TransactionRecord) -> TransactionRecord:
         return self.create(
             ExpenseInput(

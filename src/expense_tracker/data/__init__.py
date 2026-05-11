@@ -3,6 +3,7 @@ from .repositories import (
     BudgetRepository,
     CatalogRepository,
     SettingsRepository,
+    TemplateRepository,
     TransactionRepository,
 )
 
@@ -11,5 +12,6 @@ __all__ = [
     "CatalogRepository",
     "Database",
     "SettingsRepository",
+    "TemplateRepository",
     "TransactionRepository",
 ]

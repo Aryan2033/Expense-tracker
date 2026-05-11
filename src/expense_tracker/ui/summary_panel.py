@@ -179,6 +179,15 @@ class SummaryPanel(QFrame):
         self._budget_rows: list[QFrame] = []
         layout.addWidget(self.budgets_container)
 
+        insights_title = QLabel("Monthly Insights")
+        insights_title.setProperty("role", "section")
+        self.insights_layout = QVBoxLayout()
+        self.insights_layout.setContentsMargins(0, 0, 0, 0)
+        self.insights_layout.setSpacing(8)
+        self._insight_rows: list[QFrame] = []
+        layout.addWidget(insights_title)
+        layout.addLayout(self.insights_layout)
+
         breakdown_title = QLabel("Top Categories (Selected Month)")
         breakdown_title.setProperty("role", "section")
         self.breakdown_limit_combo = QComboBox()
@@ -252,6 +261,7 @@ class SummaryPanel(QFrame):
         )
 
         self._set_budget_rows(summary)
+        self._set_insights(summary)
         self._breakdown_items = [
             (item.label, format_cents(item.total_cents))
             for item in summary.category_breakdown
@@ -433,6 +443,48 @@ class SummaryPanel(QFrame):
         layout.addWidget(progress)
         layout.addWidget(status)
         return frame
+
+    def _set_insights(self, summary: DashboardSummary) -> None:
+        for row in self._insight_rows:
+            self.insights_layout.removeWidget(row)
+            row.deleteLater()
+        self._insight_rows.clear()
+
+        insights = summary.insights
+        rows = [
+            (
+                "Highest category",
+                self._format_named_amount(
+                    insights.highest_category_name,
+                    insights.highest_category_cents,
+                ),
+            ),
+            (
+                "Top payment",
+                self._format_named_amount(
+                    insights.top_payment_method_name,
+                    insights.top_payment_method_cents,
+                ),
+            ),
+            (
+                "Biggest increase",
+                self._format_named_amount(
+                    insights.biggest_increase_category_name,
+                    insights.biggest_increase_cents,
+                ),
+            ),
+            ("Over budget", f"{insights.over_budget_count} categories"),
+        ]
+        for label, value in rows:
+            row = CompactInsightRow(label, value)
+            self._insight_rows.append(row)
+            self.insights_layout.addWidget(row)
+
+    @staticmethod
+    def _format_named_amount(name: str, amount_cents: int) -> str:
+        if not name:
+            return "No data"
+        return f"{name} · {format_cents(amount_cents)}"
 
     @staticmethod
     def _render_month_comparison(current_month_cents: int, previous_month_cents: int) -> str:

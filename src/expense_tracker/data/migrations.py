@@ -77,6 +77,23 @@ CREATE TABLE IF NOT EXISTS budgets (
     FOREIGN KEY (category_id) REFERENCES categories(id) ON DELETE RESTRICT
 );
 
+CREATE TABLE IF NOT EXISTS expense_templates (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL COLLATE NOCASE,
+    category_id INTEGER NOT NULL,
+    subcategory_id INTEGER,
+    payment_method_id INTEGER NOT NULL,
+    vendor TEXT NOT NULL DEFAULT '',
+    amount_cents INTEGER NOT NULL CHECK(amount_cents > 0),
+    notes TEXT NOT NULL DEFAULT '',
+    is_archived INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (category_id) REFERENCES categories(id) ON DELETE RESTRICT,
+    FOREIGN KEY (subcategory_id) REFERENCES subcategories(id) ON DELETE RESTRICT,
+    FOREIGN KEY (payment_method_id) REFERENCES payment_methods(id) ON DELETE RESTRICT
+);
+
 CREATE INDEX IF NOT EXISTS idx_transactions_expense_date
     ON transactions(expense_date DESC, id DESC);
 
@@ -91,9 +108,12 @@ CREATE INDEX IF NOT EXISTS idx_budgets_month
 
 CREATE INDEX IF NOT EXISTS idx_budgets_category_month
     ON budgets(category_id, month_key);
+
+CREATE INDEX IF NOT EXISTS idx_expense_templates_active
+    ON expense_templates(is_archived, name);
 """
 
-SCHEMA_VERSION = "3"
+SCHEMA_VERSION = "4"
 
 
 DEFAULT_CATEGORIES = [

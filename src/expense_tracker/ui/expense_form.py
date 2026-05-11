@@ -279,6 +279,18 @@ class ExpenseForm(QFrame):
         self.notes_edit.setText(transaction.notes)
         self.amount_edit.setFocus()
 
+    def populate_from_expense_input(self, expense: ExpenseInput) -> None:
+        self.date_edit.setDate(
+            QDate(expense.expense_date.year, expense.expense_date.month, expense.expense_date.day)
+        )
+        self._set_combo_to_data(self.category_combo, expense.category_id)
+        self._set_combo_to_data(self.subcategory_combo, expense.subcategory_id)
+        self._set_combo_to_data(self.payment_method_combo, expense.payment_method_id)
+        self.vendor_edit.setText(expense.vendor)
+        self.amount_edit.setText(f"{expense.amount_cents / 100:.2f}")
+        self.notes_edit.setText(expense.notes)
+        self.amount_edit.setFocus()
+
     def enter_create_mode(
         self,
         *,

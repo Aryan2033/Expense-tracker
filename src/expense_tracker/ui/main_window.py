@@ -32,12 +32,14 @@ from expense_tracker.services import (
     MaintenanceService,
     SettingsService,
     SummaryService,
+    TemplateService,
 )
 from expense_tracker.ui.catalog_dialog import CatalogDialog
 from expense_tracker.ui.budgets_dialog import BudgetsDialog
 from expense_tracker.ui.expense_form import ExpenseForm
 from expense_tracker.ui.history_table import HistoryTable
 from expense_tracker.ui.summary_panel import SummaryPanel
+from expense_tracker.ui.templates_dialog import TemplatesDialog
 from expense_tracker.utils.time import today_local, utcnow_local
 
 
@@ -87,6 +89,7 @@ class MainWindow(QMainWindow):
         *,
         catalog_service: CatalogService,
         budget_service: BudgetService,
+        template_service: TemplateService,
         expense_service: ExpenseService,
         summary_service: SummaryService,
         export_service: ExportService,
@@ -97,6 +100,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.catalog_service = catalog_service
         self.budget_service = budget_service
+        self.template_service = template_service
         self.expense_service = expense_service
         self.summary_service = summary_service
         self.export_service = export_service
@@ -125,6 +129,7 @@ class MainWindow(QMainWindow):
         self._build_ui()
         self._build_actions()
         self._bind_events()
+        self._refresh_templates()
         self._switch_to_new_entry(
             keep_category_id=self.defaults.category_id,
             keep_subcategory_id=self.defaults.subcategory_id,
@@ -197,6 +202,24 @@ class MainWindow(QMainWindow):
         self.form = ExpenseForm()
         self.form.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
 
+        template_card = QFrame()
+        template_card.setProperty("card", "true")
+        template_layout = QHBoxLayout(template_card)
+        template_layout.setContentsMargins(16, 12, 16, 12)
+        template_layout.setSpacing(8)
+        template_label = QLabel("Templates")
+        template_label.setProperty("role", "section")
+        self.template_combo = QComboBox()
+        self.template_combo.setMinimumHeight(34)
+        self.use_template_button = QPushButton("Use")
+        self.save_template_button = QPushButton("Save Current")
+        self.manage_templates_button = QPushButton("Manage")
+        template_layout.addWidget(template_label)
+        template_layout.addWidget(self.template_combo, 1)
+        template_layout.addWidget(self.use_template_button)
+        template_layout.addWidget(self.save_template_button)
+        template_layout.addWidget(self.manage_templates_button)
+
         form_scroll = QScrollArea()
         form_scroll.setWidgetResizable(True)
         form_scroll.setFrameShape(QFrame.Shape.NoFrame)
@@ -204,6 +227,7 @@ class MainWindow(QMainWindow):
         form_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         form_scroll.setWidget(self.form)
 
+        entry_layout.addWidget(template_card)
         entry_layout.addWidget(form_scroll, 1)
         self.page_tabs.addTab(entry_page, "Entry")
 
@@ -419,6 +443,10 @@ class MainWindow(QMainWindow):
         self.form.cancel_requested.connect(self._handle_cancel)
         self.form.delete_requested.connect(self._delete_expense)
         self.form.category_changed.connect(self._handle_category_change)
+        self.form.vendor_edit.editingFinished.connect(self._apply_smart_suggestion)
+        self.use_template_button.clicked.connect(self._use_selected_template)
+        self.save_template_button.clicked.connect(self._save_current_as_template)
+        self.manage_templates_button.clicked.connect(self._open_templates_dialog)
         self.history_table.transaction_selected.connect(self._load_transaction_for_edit)
         self.history_filter_edit.textChanged.connect(self._apply_history_filter)
         self.history_category_filter.currentIndexChanged.connect(self._apply_history_filter)
@@ -751,6 +779,92 @@ class MainWindow(QMainWindow):
         self.summary_panel.set_summary(
             self.summary_service.get_dashboard(today_local(), month_key=month_key)
         )
+
+    def _refresh_templates(self) -> None:
+        selected_id = self.template_combo.currentData() if hasattr(self, "template_combo") else None
+        self.template_combo.blockSignals(True)
+        self.template_combo.clear()
+        templates = self.template_service.list_active()
+        if not templates:
+            self.template_combo.addItem("No templates yet", None)
+        else:
+            for template in templates:
+                self.template_combo.addItem(template.name, template.id)
+        self._set_combo_to_data(self.template_combo, selected_id)
+        self.template_combo.blockSignals(False)
+
+    def _use_selected_template(self) -> None:
+        template_id = self.template_combo.currentData()
+        if template_id is None:
+            self.statusBar().showMessage("Create a template first.", 3000)
+            return
+        try:
+            expense = self.template_service.create_expense_input(
+                int(template_id),
+                self.form.date_edit.date().toPyDate(),
+            )
+        except ValueError as exc:
+            QMessageBox.warning(self, "Template", str(exc))
+            return
+
+        self._load_catalogs(
+            include_archived=False,
+            selected_category_id=expense.category_id,
+            selected_subcategory_id=expense.subcategory_id,
+            selected_payment_method_id=expense.payment_method_id,
+        )
+        self.form.populate_from_expense_input(expense)
+        self.statusBar().showMessage("Template loaded into entry form.", 3000)
+
+    def _save_current_as_template(self) -> None:
+        try:
+            payload = self.form.to_expense_input()
+        except ValueError as exc:
+            self.statusBar().showMessage(str(exc), 5000)
+            return
+
+        vendor = payload.vendor or self.form.category_combo.currentText()
+        name = vendor.strip() or "Expense Template"
+        try:
+            template = self.template_service.save_template(
+                name=name,
+                category_id=payload.category_id,
+                subcategory_id=payload.subcategory_id,
+                payment_method_id=payload.payment_method_id,
+                vendor=payload.vendor,
+                amount_cents=payload.amount_cents,
+                notes=payload.notes,
+            )
+        except ValueError as exc:
+            QMessageBox.warning(self, "Template", str(exc))
+            return
+
+        self._refresh_templates()
+        self._set_combo_to_data(self.template_combo, template.id)
+        self.statusBar().showMessage("Template saved.", 3000)
+
+    def _open_templates_dialog(self) -> None:
+        dialog = TemplatesDialog(self.template_service, self)
+        dialog.templates_changed.connect(self._refresh_templates)
+        dialog.exec()
+        self._refresh_templates()
+
+    def _apply_smart_suggestion(self) -> None:
+        vendor = self.form.vendor_edit.text().strip()
+        if not vendor:
+            return
+        details = self.expense_service.last_details_for_vendor(
+            vendor=vendor,
+            category_id=self.form.current_category_id(),
+        )
+        if details is None:
+            details = self.expense_service.last_details_for_vendor(vendor=vendor)
+        if details is None:
+            return
+        if not self.form.amount_edit.text().strip():
+            self.form.amount_edit.setText(f"{details.amount_cents / 100:.2f}")
+        if self.form.current_payment_method_id() is None:
+            self._set_combo_to_data(self.form.payment_method_combo, details.payment_method_id)
 
     def _undo_last_delete(self) -> None:
         if self._last_deleted_transaction is None:

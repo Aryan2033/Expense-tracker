@@ -5,6 +5,7 @@ from .export_service import ExportService
 from .maintenance_service import MaintenanceService
 from .settings_service import SettingsService
 from .summary_service import SummaryService
+from .template_service import TemplateService
 
 __all__ = [
     "BudgetService",
@@ -14,4 +15,5 @@ __all__ = [
     "MaintenanceService",
     "SettingsService",
     "SummaryService",
+    "TemplateService",
 ]

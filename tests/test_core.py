@@ -14,7 +14,7 @@ if str(SRC_PATH) not in sys.path:
     sys.path.insert(0, str(SRC_PATH))
 
 from expense_tracker.data import CatalogRepository, Database, SettingsRepository, TransactionRepository
-from expense_tracker.data import BudgetRepository
+from expense_tracker.data import BudgetRepository, TemplateRepository
 from expense_tracker.models import ExpenseInput
 from expense_tracker.services import (
     BudgetService,
@@ -24,6 +24,7 @@ from expense_tracker.services import (
     MaintenanceService,
     SettingsService,
     SummaryService,
+    TemplateService,
 )
 
 
@@ -38,11 +39,13 @@ class ExpenseTrackerCoreTests(unittest.TestCase):
 
         self.catalog_repository = CatalogRepository(self.database)
         self.budget_repository = BudgetRepository(self.database)
+        self.template_repository = TemplateRepository(self.database)
         self.transaction_repository = TransactionRepository(self.database)
         self.settings_repository = SettingsRepository(self.database)
 
         self.catalog_service = CatalogService(self.catalog_repository)
         self.budget_service = BudgetService(self.budget_repository, self.catalog_repository)
+        self.template_service = TemplateService(self.template_repository, self.catalog_repository)
         self.expense_service = ExpenseService(
             self.transaction_repository,
             self.catalog_repository,
@@ -191,6 +194,98 @@ class ExpenseTrackerCoreTests(unittest.TestCase):
         summary = self.summary_service.get_dashboard(date(2026, 5, 3), month_key="2026-05")
         item = next(row for row in summary.budget_items if row.category_id == food)
         self.assertEqual(item.delta_cents, 2000)
+
+    def test_template_create_use_and_archive(self) -> None:
+        template = self.template_service.save_template(
+            name="Coffee run",
+            category_id=self._category_id("Food"),
+            subcategory_id=self._subcategory_id("Food", "Coffee"),
+            payment_method_id=self._payment_method_id("Cash"),
+            vendor="Cafe",
+            amount_cents=450,
+            notes="Flat white",
+        )
+
+        self.assertEqual(len(self.template_service.list_active()), 1)
+        payload = self.template_service.create_expense_input(template.id, date(2026, 5, 9))
+        self.assertEqual(payload.expense_date, date(2026, 5, 9))
+        self.assertEqual(payload.amount_cents, 450)
+        self.assertEqual(payload.vendor, "Cafe")
+
+        self.template_service.archive_template(template.id)
+        self.assertEqual(self.template_service.list_active(), [])
+
+    def test_suggestion_last_details_for_vendor(self) -> None:
+        self.expense_service.create(
+            ExpenseInput(
+                expense_date=date(2026, 5, 1),
+                amount_cents=300,
+                category_id=self._category_id("Food"),
+                subcategory_id=self._subcategory_id("Food", "Coffee"),
+                payment_method_id=self._payment_method_id("Cash"),
+                vendor="Cafe",
+            )
+        )
+        latest = self.expense_service.create(
+            ExpenseInput(
+                expense_date=date(2026, 5, 3),
+                amount_cents=550,
+                category_id=self._category_id("Food"),
+                subcategory_id=self._subcategory_id("Food", "Coffee"),
+                payment_method_id=self._payment_method_id("Credit Card"),
+                vendor="Cafe",
+            )
+        )
+
+        details = self.expense_service.last_details_for_vendor(
+            vendor="Cafe",
+            category_id=self._category_id("Food"),
+        )
+        self.assertIsNotNone(details)
+        self.assertEqual(details.id, latest.id)
+        self.assertEqual(details.amount_cents, 550)
+        self.assertEqual(details.payment_method_name, "Credit Card")
+
+    def test_monthly_insights(self) -> None:
+        food = self._category_id("Food")
+        bills = self._category_id("Bills")
+        cash = self._payment_method_id("Cash")
+        card = self._payment_method_id("Credit Card")
+
+        self.expense_service.create(
+            ExpenseInput(
+                expense_date=date(2026, 4, 1),
+                amount_cents=1000,
+                category_id=food,
+                payment_method_id=cash,
+            )
+        )
+        self.expense_service.create(
+            ExpenseInput(
+                expense_date=date(2026, 5, 1),
+                amount_cents=3000,
+                category_id=food,
+                payment_method_id=card,
+            )
+        )
+        self.expense_service.create(
+            ExpenseInput(
+                expense_date=date(2026, 5, 2),
+                amount_cents=2500,
+                category_id=bills,
+                payment_method_id=card,
+            )
+        )
+        self.budget_service.save_budget(category_id=food, month_key="2026-05", budget_cents=2500)
+
+        summary = self.summary_service.get_dashboard(date(2026, 5, 3), month_key="2026-05")
+        self.assertEqual(summary.insights.highest_category_name, "Food")
+        self.assertEqual(summary.insights.highest_category_cents, 3000)
+        self.assertEqual(summary.insights.top_payment_method_name, "Credit Card")
+        self.assertEqual(summary.insights.top_payment_method_cents, 5500)
+        self.assertEqual(summary.insights.biggest_increase_category_name, "Bills")
+        self.assertEqual(summary.insights.biggest_increase_cents, 2500)
+        self.assertEqual(summary.insights.over_budget_count, 1)
 
     def test_snapshot_stays_stable_after_catalog_changes(self) -> None:
         expense_date = date(2026, 4, 16)

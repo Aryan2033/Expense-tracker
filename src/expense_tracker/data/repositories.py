@@ -7,6 +7,7 @@ from expense_tracker.models import (
     BudgetItem,
     Category,
     ExpenseInput,
+    ExpenseTemplate,
     PaymentMethod,
     Subcategory,
     TransactionRecord,
@@ -77,6 +78,20 @@ def _row_to_transaction(row: sqlite3.Row) -> TransactionRecord:
         notes=row["notes"] or "",
         created_at=parse_timestamp(row["created_at"]),
         updated_at=parse_timestamp(row["updated_at"]),
+    )
+
+
+def _row_to_template(row: sqlite3.Row) -> ExpenseTemplate:
+    return ExpenseTemplate(
+        id=row["id"],
+        name=row["name"],
+        category_id=row["category_id"],
+        subcategory_id=row["subcategory_id"],
+        payment_method_id=row["payment_method_id"],
+        vendor=row["vendor"] or "",
+        amount_cents=row["amount_cents"],
+        notes=row["notes"] or "",
+        is_archived=bool(row["is_archived"]),
     )
 
 
@@ -486,6 +501,35 @@ class TransactionRepository:
             ).fetchall()
         return [str(row["vendor"]) for row in rows]
 
+    def last_details_for_vendor(
+        self,
+        *,
+        vendor: str,
+        category_id: int | None = None,
+    ) -> TransactionRecord | None:
+        cleaned_vendor = vendor.strip()
+        if not cleaned_vendor:
+            return None
+
+        clauses = ["vendor = ?"]
+        params: list[object] = [cleaned_vendor]
+        if category_id is not None:
+            clauses.append("category_id = ?")
+            params.append(category_id)
+
+        with self.database.connect() as connection:
+            row = connection.execute(
+                f"""
+                SELECT *
+                FROM transactions
+                WHERE {' AND '.join(clauses)}
+                ORDER BY expense_date DESC, id DESC
+                LIMIT 1
+                """,
+                params,
+            ).fetchone()
+        return _row_to_transaction(row) if row else None
+
 
 class BudgetRepository:
     def __init__(self, database: Database) -> None:
@@ -522,6 +566,112 @@ class BudgetRepository:
             connection.execute(
                 "DELETE FROM budgets WHERE category_id = ? AND month_key = ?",
                 (category_id, month_key),
+            )
+
+
+class TemplateRepository:
+    def __init__(self, database: Database) -> None:
+        self.database = database
+
+    def list_active(self) -> list[ExpenseTemplate]:
+        with self.database.connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT *
+                FROM expense_templates
+                WHERE is_archived = 0
+                ORDER BY name COLLATE NOCASE ASC, id ASC
+                """
+            ).fetchall()
+        return [_row_to_template(row) for row in rows]
+
+    def get(self, template_id: int) -> ExpenseTemplate | None:
+        with self.database.connect() as connection:
+            row = connection.execute(
+                "SELECT * FROM expense_templates WHERE id = ?",
+                (template_id,),
+            ).fetchone()
+        return _row_to_template(row) if row else None
+
+    def save(
+        self,
+        *,
+        name: str,
+        category_id: int,
+        subcategory_id: int | None,
+        payment_method_id: int,
+        vendor: str,
+        amount_cents: int,
+        notes: str,
+        template_id: int | None = None,
+    ) -> ExpenseTemplate:
+        cleaned_name = _require_name(name, "Template")
+        timestamp = utcnow_local().isoformat()
+
+        with self.database.connect() as connection:
+            if template_id is None:
+                cursor = connection.execute(
+                    """
+                    INSERT INTO expense_templates (
+                        name, category_id, subcategory_id, payment_method_id,
+                        vendor, amount_cents, notes, created_at, updated_at
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        cleaned_name,
+                        category_id,
+                        subcategory_id,
+                        payment_method_id,
+                        vendor.strip(),
+                        amount_cents,
+                        notes.strip(),
+                        timestamp,
+                        timestamp,
+                    ),
+                )
+                template_id = int(cursor.lastrowid)
+            else:
+                connection.execute(
+                    """
+                    UPDATE expense_templates
+                    SET name = ?,
+                        category_id = ?,
+                        subcategory_id = ?,
+                        payment_method_id = ?,
+                        vendor = ?,
+                        amount_cents = ?,
+                        notes = ?,
+                        updated_at = ?
+                    WHERE id = ?
+                    """,
+                    (
+                        cleaned_name,
+                        category_id,
+                        subcategory_id,
+                        payment_method_id,
+                        vendor.strip(),
+                        amount_cents,
+                        notes.strip(),
+                        timestamp,
+                        template_id,
+                    ),
+                )
+
+            row = connection.execute(
+                "SELECT * FROM expense_templates WHERE id = ?",
+                (template_id,),
+            ).fetchone()
+
+        if row is None:
+            raise ValueError("Template could not be saved.")
+        return _row_to_template(row)
+
+    def archive(self, template_id: int) -> None:
+        with self.database.connect() as connection:
+            connection.execute(
+                "UPDATE expense_templates SET is_archived = 1, updated_at = ? WHERE id = ?",
+                (utcnow_local().isoformat(), template_id),
             )
 
 class SettingsRepository:
